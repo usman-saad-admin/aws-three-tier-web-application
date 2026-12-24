@@ -35,7 +35,7 @@ jobs:
 
       - name: Run automated FastAPI pytest suite
         working-directory: application/backend
-        run: pytest -v
+        run: python -m pytest -v
 
       - name: Verify non-root Docker image builds cleanly
         run: docker build -t cloudtrack-api:ci application/backend
