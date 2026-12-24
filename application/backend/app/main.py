@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from app.config import Settings
@@ -147,8 +147,14 @@ def update_item(item_id: int, payload: ItemUpdate, repo: Any = Depends(get_repos
     return ItemOut(**row)
 
 
-@app.delete("/api/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Operations"])
-def delete_item(item_id: int, repo: Any = Depends(get_repository)) -> None:
+@app.delete(
+    "/api/items/{item_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    tags=["Operations"],
+)
+def delete_item(item_id: int, repo: Any = Depends(get_repository)) -> Response:
     deleted = repo.delete_item(item_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Item not found.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
