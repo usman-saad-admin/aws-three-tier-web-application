@@ -1,0 +1,79 @@
+# ==============================================================================
+# Terraform
+# ==============================================================================
+**/.terraform/*
+**/.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+*.tflock
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+tfplan
+*.tfplan
+plan.out
+
+# Variable & backend files with real values (commit only *.example files)
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+!*.tfvars.json.example
+backend.hcl
+!backend.hcl.example
+
+# ==============================================================================
+# Secrets, Credentials & Keys (NEVER COMMIT)
+# ==============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*credentials*
+*secret*.json
+*secrets*.yaml
+*secrets*.yml
+.aws/
+
+# ==============================================================================
+# Python & FastAPI
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ==============================================================================
+# Docker & Local Build Artifacts
+# ==============================================================================
+docker-compose.override.yml
+*.log
+
+# ==============================================================================
+# OS & IDE / Editor Files
+# ==============================================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

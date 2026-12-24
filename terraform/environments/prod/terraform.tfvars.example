@@ -1,0 +1,55 @@
+# ==============================================================================
+# Production Environment Configuration Example (High-Availability Multi-AZ)
+# WARNING: Estimated ~$212/month 24/7. Do NOT deploy prod during learner dev labs.
+# Copy to terraform.tfvars locally (NEVER commit real terraform.tfvars)
+# ==============================================================================
+
+project_name = "cloudtrack"
+environment  = "prod"
+aws_region   = "us-east-1"
+owner        = "cloud-engineering"
+
+# --- Networking (Multi-AZ HA: 2 NAT Gateways + Free S3 Gateway Endpoint) ---
+vpc_cidr                   = "10.0.0.0/16"
+availability_zones         = ["us-east-1a", "us-east-1b"]
+public_subnet_cidrs        = ["10.0.1.0/24", "10.0.2.0/24"]
+private_app_subnet_cidrs   = ["10.0.11.0/24", "10.0.12.0/24"]
+private_db_subnet_cidrs    = ["10.0.21.0/24", "10.0.22.0/24"]
+enable_nat_gateway         = true
+single_nat_gateway         = false # 1 NAT GW per AZ (~$73/mo incl. 2 EIPs)
+enable_s3_gateway_endpoint = true
+enable_flow_logs           = true
+flow_log_traffic_type      = "ALL"
+flow_log_retention_days    = 30
+
+# --- Security & ALB (CloudFront-only + X-Origin-Verify + Optional ACM End-to-End TLS) ---
+alb_http_port                  = 80
+alb_https_port                 = 443
+app_port                       = 8000
+db_port                        = 5432
+restrict_alb_to_cloudfront     = true
+enable_origin_verify_header    = true
+alb_acm_certificate_arn        = null # Supply ACM cert ARN in us-east-1 for end-to-end HTTPS (443)
+cloudfront_acm_certificate_arn = null # Supply ACM cert ARN in us-east-1 for custom domain aliases
+custom_domain_aliases          = []
+enable_kms_cmk                 = true # Dedicated KMS CMK (~$1.00/mo) with annual auto-rotation
+
+# --- Compute (Multi-AZ Production ASG) ---
+ec2_instance_type      = "t3.small"
+asg_min_size           = 2
+asg_desired_capacity   = 2
+asg_max_size           = 6
+app_log_retention_days = 30
+
+# --- Database (Multi-AZ Production RDS PostgreSQL) ---
+rds_instance_class      = "db.t4g.small"
+rds_allocated_storage   = 50
+rds_multi_az            = true
+rds_deletion_protection = true
+db_name                 = "cloudtrack"
+db_username             = "cloudtrack_admin"
+
+# --- Storage, CDN & Monitoring ---
+cloudfront_price_class = "PriceClass_100"
+alert_email            = null # Set on-call email (e.g., "ops-alerts@example.com")
+enable_cloudtrail      = true

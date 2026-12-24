@@ -1,0 +1,53 @@
+# ==============================================================================
+# Development Environment Configuration Example (Cost-Controlled Learner Setup)
+# Copy to terraform.tfvars locally (NEVER commit real terraform.tfvars)
+# Estimated 3-hour lab cost before `terraform destroy`: ~$0.37 total
+# ==============================================================================
+
+project_name = "cloudtrack"
+environment  = "dev"
+aws_region   = "us-east-1"
+owner        = "cloud-engineering"
+
+# --- Networking (Single NAT GW + Free S3 Gateway Endpoint) ---
+vpc_cidr                   = "10.0.0.0/16"
+availability_zones         = ["us-east-1a", "us-east-1b"]
+public_subnet_cidrs        = ["10.0.1.0/24", "10.0.2.0/24"]
+private_app_subnet_cidrs   = ["10.0.11.0/24", "10.0.12.0/24"]
+private_db_subnet_cidrs    = ["10.0.21.0/24", "10.0.22.0/24"]
+enable_nat_gateway         = true  # ~$0.05/hr incl. EIP; set false for zero-NAT network-only labs
+single_nat_gateway         = true  # 1 shared NAT GW in dev
+enable_s3_gateway_endpoint = true  # Free ($0/hr, $0/GB)
+enable_flow_logs           = true
+flow_log_traffic_type      = "REJECT"
+flow_log_retention_days    = 7
+
+# --- Security & ALB (CloudFront-only HTTP origin + X-Origin-Verify header) ---
+alb_http_port               = 80
+alb_https_port              = 443
+app_port                    = 8000
+db_port                     = 5432
+enable_alb_http_ingress     = true
+enable_alb_https_ingress    = false # Single port keeps CloudFront prefix list at 55 <= 60 SG rule quota
+restrict_alb_to_cloudfront  = true
+enable_origin_verify_header = true
+enable_kms_cmk              = false # $0/mo key cost via AWS-managed encryption
+
+# --- Compute (Minimal Dev ASG) ---
+ec2_instance_type      = "t3.micro"
+asg_min_size           = 1
+asg_desired_capacity   = 1
+asg_max_size           = 2
+app_log_retention_days = 7
+
+# --- Database (Single-AZ Dev RDS PostgreSQL) ---
+rds_instance_class    = "db.t4g.micro"
+rds_allocated_storage = 20
+rds_multi_az          = false
+db_name               = "cloudtrack"
+db_username           = "cloudtrack_admin"
+
+# --- Storage, CDN & Monitoring ---
+cloudfront_price_class = "PriceClass_100"
+alert_email            = null # Optional: set "you@example.com" to receive SNS alarm emails
+enable_cloudtrail      = true

@@ -1,0 +1,102 @@
+name: Terraform CI (Format, Validate, Lint, Security Scan & PR Plan)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-ci.yml"
+      - ".tflint.hcl"
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+jobs:
+  static-quality-and-security:
+    name: Format, Validate, TFLint & Trivy IaC Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform >= 1.10
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive -diff terraform/
+
+      - name: Validate Bootstrap, All Modules & Environments (Offline)
+        run: |
+          for dir in \
+            terraform/bootstrap \
+            terraform/modules/networking \
+            terraform/modules/security \
+            terraform/modules/alb \
+            terraform/modules/compute \
+            terraform/modules/rds \
+            terraform/modules/storage-cdn \
+            terraform/modules/monitoring \
+            terraform/environments/dev \
+            terraform/environments/prod; do
+            echo "=== Validating ${dir} ==="
+            (cd "${dir}" && terraform init -backend=false -input=false && terraform validate)
+          done
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.55.1
+
+      - name: Initialize & Run TFLint
+        run: |
+          tflint --init
+          tflint --recursive --chdir=terraform
+
+      - name: Run Trivy IaC Security Scanner
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: config
+          scan-ref: terraform/
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+  terraform-plan-pr:
+    name: Terraform Plan (Dev via Keyless AWS OIDC)
+    needs: static-quality-and-security
+    if: github.event_name == 'pull_request' && vars.AWS_OIDC_PLAN_ROLE_ARN != '' && vars.TF_STATE_BUCKET != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via IAM OIDC (Zero Static Keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Setup Terraform >= 1.10
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+
+      - name: Terraform Init & Plan (Dev)
+        id: plan
+        working-directory: terraform/environments/dev
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=env/dev/terraform.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION || 'us-east-1' }}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          terraform plan -no-color -input=false -var-file="terraform.tfvars.example"

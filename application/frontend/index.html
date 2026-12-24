@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudTrack | Enterprise IT Operations &amp; Asset Portal</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <h1>CloudTrack</h1>
+          <p class="subtitle">Enterprise AWS Three-Tier Operations &amp; Asset Portal</p>
+        </div>
+      </div>
+      <div class="health-badges" aria-live="polite">
+        <span id="badge-api" class="badge badge-pending">API: Checking...</span>
+        <span id="badge-db" class="badge badge-pending">RDS PostgreSQL: Checking...</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="alert-banner" class="alert hidden" role="alert"></div>
+
+    <section class="kpi-grid" aria-label="Operations summary">
+      <article class="kpi-card">
+        <span class="kpi-label">Total Records</span>
+        <strong id="kpi-total" class="kpi-value">--</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Open</span>
+        <strong id="kpi-open" class="kpi-value kpi-amber">--</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">In Progress</span>
+        <strong id="kpi-progress" class="kpi-value kpi-blue">--</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Resolved</span>
+        <strong id="kpi-resolved" class="kpi-value kpi-green">--</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Critical Active</span>
+        <strong id="kpi-critical" class="kpi-value kpi-red">--</strong>
+      </article>
+    </section>
+
+    <section class="panel">
+      <h2>Create Asset / Operational Ticket</h2>
+      <form id="create-form" class="form-grid">
+        <div class="field field-wide">
+          <label for="title">Title</label>
+          <input id="title" name="title" type="text" required minlength="3" maxlength="120"
+                 placeholder="e.g., Rotate RDS PostgreSQL credentials via Secrets Manager" />
+        </div>
+        <div class="field">
+          <label for="category">Category</label>
+          <select id="category" name="category" required>
+            <option value="Compute">Compute</option>
+            <option value="Networking">Networking</option>
+            <option value="Database">Database</option>
+            <option value="Security">Security</option>
+            <option value="Storage">Storage</option>
+            <option value="Incident">Incident</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="owner">Owner / Team</label>
+          <input id="owner" name="owner" type="text" required minlength="2" maxlength="80"
+                 placeholder="e.g., cloud-engineering" />
+        </div>
+        <div class="field">
+          <label for="priority">Priority</label>
+          <select id="priority" name="priority">
+            <option value="Low">Low</option>
+            <option value="Medium" selected>Medium</option>
+            <option value="High">High</option>
+            <option value="Critical">Critical</option>
+          </select>
+        </div>
+        <div class="field field-full">
+          <label for="notes">Technical Notes</label>
+          <textarea id="notes" name="notes" rows="2" maxlength="1000"
+                    placeholder="Optional implementation details, AWS resource IDs, or runbook notes"></textarea>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Create Record</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2>Operational Records</h2>
+        <div class="filters">
+          <input id="filter-search" type="search" placeholder="Search title, owner, notes..." />
+          <select id="filter-category">
+            <option value="">All Categories</option>
+            <option value="Compute">Compute</option>
+            <option value="Networking">Networking</option>
+            <option value="Database">Database</option>
+            <option value="Security">Security</option>
+            <option value="Storage">Storage</option>
+            <option value="Incident">Incident</option>
+          </select>
+          <select id="filter-status">
+            <option value="">All Statuses</option>
+            <option value="Open">Open</option>
+            <option value="In Progress">In Progress</option>
+            <option value="Resolved">Resolved</option>
+          </select>
+          <button id="btn-refresh" type="button" class="btn btn-secondary">Refresh</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Title &amp; Notes</th>
+              <th>Category</th>
+              <th>Owner</th>
+              <th>Priority</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="items-tbody">
+            <tr><td colspan="7" class="empty">Loading records from /api/items...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>CloudTrack — Static Tier: Private S3 + CloudFront OAC | API Tier: ALB + Private EC2 Docker (FastAPI) | Data Tier: Private RDS PostgreSQL</span>
+      <span id="footer-env"></span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

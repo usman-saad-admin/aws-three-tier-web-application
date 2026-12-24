@@ -1,0 +1,27 @@
+# ==============================================================================
+# Terraform Bootstrap Configuration Example
+# Copy to terraform.tfvars (never commit real terraform.tfvars if customized)
+# ==============================================================================
+
+project_name = "cloudtrack"
+aws_region   = "us-east-1"
+owner        = "cloud-engineering"
+
+# Prefix combined with AWS Account ID and Region to guarantee global S3 uniqueness:
+# Example resulting bucket: cloudtrack-tfstate-123456789012-us-east-1
+state_bucket_prefix = "tfstate"
+
+# Cost control:
+# false = SSE-S3 AES256 encryption ($0.00/month fixed KMS key fee - recommended for dev/learning)
+# true  = Dedicated AWS KMS Customer Managed Key (~$1.00/month + API requests)
+enable_kms_cmk = false
+
+# Retain older state versions for 90 days (keeps at least 10 recent noncurrent versions)
+noncurrent_version_expiration_days = 90
+
+# Safety guardrail: keep false to avoid accidental destruction of state history
+force_destroy = false
+
+# Optional: Enable keyless GitHub Actions AWS IAM OIDC roles
+enable_github_oidc = false
+github_repository  = null # Example: "your-github-username/aws-three-tier-web-application"

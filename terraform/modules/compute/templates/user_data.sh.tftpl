@@ -1,0 +1,113 @@
+#!/bin/bash
+set -euo pipefail
+
+# Log all bootstrap activity for troubleshooting via SSM Session Manager
+exec > >(tee -a /var/log/cloudtrack-bootstrap.log) 2>&1
+
+echo "[$(date -Is)] Starting CloudTrack Amazon Linux 2023 bootstrap (${environment})..."
+
+# 1. Ensure SSM Agent is active (keyless remote administration - no SSH)
+systemctl enable --now amazon-ssm-agent || true
+
+# 2. Install and start Docker Engine on Amazon Linux 2023
+dnf update -y --security || true
+dnf install -y docker tar gzip
+systemctl enable --now docker
+
+# 3. Store non-sensitive runtime configuration (NEVER secrets or passwords)
+mkdir -p /opt/cloudtrack /etc/cloudtrack
+cat <<'EOF' > /etc/cloudtrack/runtime.env
+AWS_REGION=${aws_region}
+APP_ENV=${environment}
+APP_PORT=${app_port}
+DB_SECRET_ARN=${db_secret_arn}
+DB_HOST=${db_host}
+DB_PORT=${db_port}
+DB_NAME=${db_name}
+APP_ARTIFACT_BUCKET=${app_artifact_bucket_name}
+APP_ARTIFACT_KEY=${app_artifact_s3_key}
+CW_LOG_GROUP=${cloudwatch_log_group_name}
+EOF
+chmod 600 /etc/cloudtrack/runtime.env
+
+# 4. Create reusable deploy/update script invokable during boot or via SSM Run Command
+cat <<'DEPLOY_SCRIPT' > /usr/local/bin/cloudtrack-deploy.sh
+#!/bin/bash
+set -euo pipefail
+source /etc/cloudtrack/runtime.env
+
+WORKDIR="/opt/cloudtrack/backend"
+rm -rf "$WORKDIR"
+mkdir -p "$WORKDIR"
+
+echo "[$(date -Is)] Attempting to fetch s3://$APP_ARTIFACT_BUCKET/$APP_ARTIFACT_KEY..."
+if aws s3 cp "s3://$APP_ARTIFACT_BUCKET/$APP_ARTIFACT_KEY" /opt/cloudtrack/backend.tar.gz --region "$AWS_REGION"; then
+  tar -xzf /opt/cloudtrack/backend.tar.gz -C "$WORKDIR"
+  docker build -t cloudtrack-api:latest "$WORKDIR"
+
+  docker rm -f cloudtrack-api || true
+  docker run -d \
+    --name cloudtrack-api \
+    --restart unless-stopped \
+    -p "$APP_PORT:$APP_PORT" \
+    -e AWS_REGION="$AWS_REGION" \
+    -e APP_ENV="$APP_ENV" \
+    -e APP_PORT="$APP_PORT" \
+    -e DB_SECRET_ARN="$DB_SECRET_ARN" \
+    -e DB_HOST="$DB_HOST" \
+    -e DB_PORT="$DB_PORT" \
+    -e DB_NAME="$DB_NAME" \
+    --log-driver=awslogs \
+    --log-opt awslogs-region="$AWS_REGION" \
+    --log-opt awslogs-group="$CW_LOG_GROUP" \
+    --log-opt awslogs-create-group=false \
+    cloudtrack-api:latest
+
+  echo "[$(date -Is)] CloudTrack FastAPI container started successfully."
+else
+  echo "[$(date -Is)] Backend artifact not yet uploaded to S3; starting bootstrap health responder."
+  cat <<'PYEOF' > "$WORKDIR/bootstrap_health.py"
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        payload = {"status": "healthy", "mode": "bootstrap-awaiting-artifact"}
+        self.wfile.write(json.dumps(payload).encode())
+    def log_message(self, format, *args):
+        return
+
+HTTPServer(("0.0.0.0", ${app_port}), Handler).serve_forever()
+PYEOF
+
+  cat <<'DOCKEREOF' > "$WORKDIR/Dockerfile.bootstrap"
+FROM python:3.12-slim
+WORKDIR /app
+COPY bootstrap_health.py /app/
+USER nobody
+EXPOSE ${app_port}
+CMD ["python", "/app/bootstrap_health.py"]
+DOCKEREOF
+
+  docker build -f "$WORKDIR/Dockerfile.bootstrap" -t cloudtrack-bootstrap:latest "$WORKDIR"
+  docker rm -f cloudtrack-api || true
+  docker run -d \
+    --name cloudtrack-api \
+    --restart unless-stopped \
+    -p "$APP_PORT:$APP_PORT" \
+    --log-driver=awslogs \
+    --log-opt awslogs-region="$AWS_REGION" \
+    --log-opt awslogs-group="$CW_LOG_GROUP" \
+    --log-opt awslogs-create-group=false \
+    cloudtrack-bootstrap:latest
+fi
+DEPLOY_SCRIPT
+chmod 750 /usr/local/bin/cloudtrack-deploy.sh
+
+# 5. Execute initial deployment
+/usr/local/bin/cloudtrack-deploy.sh
+
+echo "[$(date -Is)] CloudTrack bootstrap complete."

@@ -1,0 +1,89 @@
+name: Controlled Terraform Deploy (Manual Approval Required)
+
+# SAFETY RULE: Never runs automatically on push or PR merge.
+# Requires explicit manual workflow_dispatch AND GitHub Protected Environment approval.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        type: choice
+        required: true
+        default: dev
+        options:
+          - dev
+          - prod
+      action:
+        description: "Terraform action (always run 'plan' before 'apply' or 'destroy')"
+        type: choice
+        required: true
+        default: plan
+        options:
+          - plan
+          - apply
+          - destroy
+      confirm_environment:
+        description: "Type the target environment name ('dev' or 'prod') to confirm"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  terraform-controlled-execution:
+    name: Terraform ${{ inputs.action }} (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    # Protected GitHub Environment enforces manual Required Reviewers before AWS credentials are requested
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Verify explicit confirmation safeguard
+        run: |
+          if [ "${{ inputs.confirm_environment }}" != "${{ inputs.environment }}" ]; then
+            echo "ERROR: confirm_environment ('${{ inputs.confirm_environment }}') must match environment ('${{ inputs.environment }}')."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via IAM OIDC (Zero Static Keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Setup Terraform >= 1.10
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+
+      - name: Terraform Init (Native S3 State Locking)
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=env/${{ inputs.environment }}/terraform.tfstate" \
+            -backend-config="region=${{ vars.AWS_REGION || 'us-east-1' }}" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+
+      - name: Terraform Plan
+        if: inputs.action == 'plan'
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: terraform plan -input=false -var-file="terraform.tfvars.example"
+
+      - name: Terraform Apply (Authorized)
+        if: inputs.action == 'apply'
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: terraform apply -auto-approve -input=false -var-file="terraform.tfvars.example"
+
+      - name: Terraform Destroy (Authorized)
+        if: inputs.action == 'destroy'
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: terraform destroy -auto-approve -input=false -var-file="terraform.tfvars.example"

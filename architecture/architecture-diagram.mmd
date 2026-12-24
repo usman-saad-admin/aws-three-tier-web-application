@@ -1,0 +1,122 @@
+flowchart TB
+    %% =========================================================================
+    %% External Actors & CI/CD
+    %% =========================================================================
+    User["End Users / Web Browser"]
+    Engineer["Cloud Engineer (IAM User/Role)"]
+    GHA["GitHub Actions CI/CD (OIDC Token)"]
+
+    %% =========================================================================
+    %% AWS Global Edge Layer
+    %% =========================================================================
+    subgraph Edge["AWS Global Edge Network"]
+        CF["Amazon CloudFront Distribution\n(HTTPS TLS 1.2+, Multi-Origin Routing)"]
+        OAC["Origin Access Control (OAC)"]
+        CF --- OAC
+    end
+
+    %% =========================================================================
+    %% AWS Region: us-east-1
+    %% =========================================================================
+    subgraph Region["AWS Region: us-east-1"]
+
+        %% Storage Tier (Regional S3)
+        S3Static["Amazon S3: Static Frontend Bucket\n(Private, Block Public Access, SSE-S3, OAC Only)"]
+        S3Artifacts["Amazon S3: Backend Artifacts Bucket\n(Private, Never Exposed to CloudFront)"]
+
+        %% Custom VPC
+        subgraph VPC["Custom VPC: 10.0.0.0/16 (DNS Enabled, Default SG Locked)"]
+            IGW["Internet Gateway (IGW)"]
+            S3VPCE["S3 Gateway VPC Endpoint\n(Free - Attached to Private App Route Tables)"]
+            FlowLogs["VPC Flow Logs\n(Dev: REJECT 7d / Prod: ALL 30d)"]
+
+            subgraph AZA["Availability Zone A (us-east-1a)"]
+                subgraph PubA["Public Subnet A (10.0.1.0/24)"]
+                    ALBA["ALB Node A"]
+                    NATA["Optional NAT Gateway A + EIP\n(Dev: Single / Prod: HA)"]
+                end
+                subgraph AppA["Private App Subnet A (10.0.11.0/24)"]
+                    EC2A["EC2 Instance A (AL2023)\nDocker + Python FastAPI\nIMDSv2 Required, No Public IP"]
+                end
+                subgraph DBA["Private DB Subnet A (10.0.21.0/24)"]
+                    RDSPrimary["Amazon RDS PostgreSQL\n(Primary, Encrypted, Isolated)"]
+                end
+            end
+
+            subgraph AZB["Availability Zone B (us-east-1b)"]
+                subgraph PubB["Public Subnet B (10.0.2.0/24)"]
+                    ALBB["ALB Node B"]
+                    NATB["Optional NAT Gateway B + EIP\n(Prod Only - HA Egress)"]
+                end
+                subgraph AppB["Private App Subnet B (10.0.12.0/24)"]
+                    EC2B["EC2 Instance B (AL2023)\nDocker + Python FastAPI\n(ASG Scaled Across AZs)"]
+                end
+                subgraph DBB["Private DB Subnet B (10.0.22.0/24)"]
+                    RDSStandby["Amazon RDS PostgreSQL\n(Standby Replica - Prod Multi-AZ Only)"]
+                end
+            end
+
+            ASG["Auto Scaling Group + Launch Template\n(Target Tracking Scaling Policy)"]
+            ASG -.-> EC2A
+            ASG -.-> EC2B
+        end
+
+        %% Security, Operations, Observability & Terraform State
+        subgraph Platform["Regional Security, Monitoring, Operations & State"]
+            SM["AWS Secrets Manager\n(RDS Credentials, KMS Encrypted)"]
+            KMS["AWS KMS\n(Encryption Keys)"]
+            SSM["AWS Systems Manager\n(Session Manager - Zero SSH)"]
+            CW["Amazon CloudWatch\n(Logs, Metrics, Alarms)"]
+            SNS["Amazon SNS\n(Alert Notifications)"]
+            CT["AWS CloudTrail\n(API Audit Logging)"]
+            S3Audit["Amazon S3: Audit & Logs Bucket\n(Encrypted, Lifecycle Rules)"]
+            OIDC["AWS IAM OIDC Provider\n+ Scoped Deployment Role"]
+            TFState["Amazon S3: Terraform Remote State\n(Versioned, Encrypted, S3 Native Lockfile)"]
+        end
+    end
+
+    %% =========================================================================
+    %% Traffic Flows
+    %% =========================================================================
+    User -->|"HTTPS (443)"| CF
+    OAC -->|"Signed SigV4 Read (/*)"| S3Static
+    CF -->|"/api/* + X-Origin-Verify Header\n(HTTP or HTTPS w/ ACM)"| IGW
+    IGW --> ALBA
+    IGW --> ALBB
+
+    ALBA -->|"SG Chaining: TCP 8000\n(/api/health)"| EC2A
+    ALBA -->|"TCP 8000"| EC2B
+    ALBB -->|"TCP 8000"| EC2A
+    ALBB -->|"TCP 8000"| EC2B
+
+    EC2A -->|"SG Chaining: TCP 5432\n(TLS sslmode=require)"| RDSPrimary
+    EC2B -->|"SG Chaining: TCP 5432\n(TLS sslmode=require)"| RDSPrimary
+    RDSPrimary -.->|"Synchronous Replication\n(Prod Multi-AZ)"| RDSStandby
+
+    %% Private Egress & AWS API Flows
+    EC2A -.->|"Outbound Package & AWS APIs"| NATA
+    EC2B -.->|"Outbound (Prod NAT B or Dev NAT A)"| NATB
+    EC2A -.->|"Private S3 Artifact Fetch"| S3VPCE
+    EC2B -.->|"Private S3 Artifact Fetch"| S3VPCE
+    S3VPCE -.->|"Private AWS Backbone"| S3Artifacts
+    NATA --> IGW
+    NATB --> IGW
+
+    %% Security & Operations Flows
+    EC2A -.->|"Runtime Secret Fetch"| SM
+    EC2B -.->|"Runtime Secret Fetch"| SM
+    EC2A -.->|"Container & System Logs"| CW
+    EC2B -.->|"Container & System Logs"| CW
+    FlowLogs -.->|"Network Audit Logs"| CW
+    CW -->|"Alarm State Change"| SNS
+    Engineer -->|"IAM Auth (No SSH/Bastion)"| SSM
+    SSM -.->|"Outbound HTTPS 443 Agent"| EC2A
+    SSM -.->|"Outbound HTTPS 443 Agent"| EC2B
+    CT -->|"Encrypted Audit Events"| S3Audit
+    KMS -.-> SM
+    KMS -.-> RDSPrimary
+    KMS -.-> S3Audit
+
+    %% CI/CD & Terraform State Flows
+    GHA -->|"AssumeRoleWithWebIdentity"| OIDC
+    OIDC -->|"Scoped IaC Plan/Apply"| TFState

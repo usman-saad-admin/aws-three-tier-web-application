@@ -1,0 +1,13 @@
+# ==============================================================================
+# S3 Remote Backend Configuration Example for DEV (Terraform >= 1.10)
+# Copy to backend.hcl and populate with output from terraform/bootstrap
+# Usage: terraform init -backend-config=backend.hcl
+# ==============================================================================
+
+bucket       = "cloudtrack-tfstate-<YOUR_AWS_ACCOUNT_ID>-us-east-1"
+key          = "env/dev/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true
+# Uncomment only if terraform/bootstrap was deployed with enable_kms_cmk = true:
+# kms_key_id   = "arn:aws:kms:us-east-1:<YOUR_AWS_ACCOUNT_ID>:key/<KEY_ID>"
