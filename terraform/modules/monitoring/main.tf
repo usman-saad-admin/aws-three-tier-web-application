@@ -1,16 +1,13 @@
 # ==============================================================================
-# Data Sources: Account, Region & Partition
+# Data Sources: Account & Region
 # ==============================================================================
 data "aws_caller_identity" "current" {}
 
 data "aws_region" "current" {}
 
-data "aws_partition" "current" {}
-
 locals {
   account_id  = data.aws_caller_identity.current.account_id
   region      = data.aws_region.current.name
-  partition   = data.aws_partition.current.partition
   name_prefix = "${var.project_name}-${var.environment}"
 
   audit_bucket_name = "${local.name_prefix}-audit-logs-${local.account_id}-${local.region}"
