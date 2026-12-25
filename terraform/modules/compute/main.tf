@@ -80,14 +80,14 @@ resource "aws_launch_template" "app" {
   }
 
   user_data = base64encode(templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    aws_region               = var.aws_region
-    environment              = var.environment
-    app_port                 = var.app_port
-    db_secret_arn            = var.db_secret_arn
-    db_host                  = var.db_host
-    db_port                  = var.db_port
-    db_name                  = var.db_name
-    app_artifact_bucket_name = var.app_artifact_bucket_name
+    aws_region                = var.aws_region
+    environment               = var.environment
+    app_port                  = var.app_port
+    db_secret_arn             = var.db_secret_arn
+    db_host                   = var.db_host
+    db_port                   = var.db_port
+    db_name                   = var.db_name
+    app_artifact_bucket_name  = var.app_artifact_bucket_name
     app_artifact_s3_key       = var.app_artifact_s3_key
     cloudwatch_log_group_name = aws_cloudwatch_log_group.app.name
   }))
